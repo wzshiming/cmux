@@ -1,6 +1,7 @@
 package cmux
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"net"
@@ -176,5 +177,67 @@ func TestUnreadConnCloseWriteUnsupported(t *testing.T) {
 	conn := UnreadConn(server, []byte("hello"))
 	if err := conn.(closeWriter).CloseWrite(); err != errNoCloseWrite {
 		t.Fatalf("CloseWrite of a pipe = %v; want errNoCloseWrite", err)
+	}
+}
+
+// copyConn is a connection that copies by itself, and counts how often.
+type copyConn struct {
+	net.Conn
+	r      io.Reader
+	w      bytes.Buffer
+	copies int
+}
+
+func (c *copyConn) Read(p []byte) (int, error)  { return c.r.Read(p) }
+func (c *copyConn) Write(p []byte) (int, error) { return c.w.Write(p) }
+
+func (c *copyConn) ReadFrom(r io.Reader) (int64, error) {
+	c.copies++
+	return c.w.ReadFrom(r)
+}
+
+func (c *copyConn) WriteTo(w io.Writer) (int64, error) {
+	c.copies++
+	return io.Copy(w, struct{ io.Reader }{c.r})
+}
+
+func TestUnreadConnCopiesByItsConn(t *testing.T) {
+	for _, read := range []int{0, 3, 6} {
+		inner := &copyConn{r: strings.NewReader(" rest")}
+		conn := UnreadConn(UnreadConn(inner, []byte("fix")), []byte("pre"))
+		head := make([]byte, read)
+		if _, err := io.ReadFull(conn, head); err != nil {
+			t.Fatal(err)
+		}
+		var got bytes.Buffer
+		n, err := io.Copy(&got, conn)
+		if err != nil || n != int64(got.Len()) {
+			t.Fatalf("Copy = %d, %v for %d bytes", n, err, got.Len())
+		}
+		if s := string(head) + got.String(); s != "prefix rest" {
+			t.Errorf("after reading %d bytes got %q", read, s)
+		}
+		if _, err := io.Copy(conn, struct{ io.Reader }{strings.NewReader("reply")}); err != nil {
+			t.Fatal(err)
+		}
+		if inner.w.String() != "reply" || inner.copies != 2 {
+			t.Errorf("wrote %q in %d copies of the connection, want 2", inner.w.String(), inner.copies)
+		}
+		if below, prefix := UnwrapUnreadConn(conn); below != net.Conn(inner) || len(prefix) != 0 {
+			t.Errorf("UnwrapUnreadConn = %v, %q", below, prefix)
+		}
+	}
+}
+
+func TestUnreadConnHidesNoCopy(t *testing.T) {
+	near, far := net.Pipe()
+	defer near.Close()
+	defer far.Close()
+	conn := UnreadConn(near, []byte("prefix"))
+	if _, ok := conn.(io.ReaderFrom); ok {
+		t.Error("the connection copies by itself, unlike the one below")
+	}
+	if _, ok := conn.(io.WriterTo); ok {
+		t.Error("the connection copies by itself, unlike the one below")
 	}
 }
