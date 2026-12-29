@@ -25,6 +25,8 @@ type retryConn struct {
 func newRetryConn() *retryConn { return &retryConn{r: strings.NewReader("retry")} }
 
 // Read mirrors net.Conn: a zero-length read yields 0, nil rather than io.EOF.
+func (*retryConn) SetReadDeadline(time.Time) error { return nil }
+
 func (c *retryConn) Read(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
