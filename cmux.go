@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"time"
 
 	"github.com/wzshiming/trie"
 )
@@ -26,6 +27,12 @@ func (h HandlerFunc) ServeConn(conn net.Conn) {
 // It matches the prefix of each incoming reader against a list of registered patterns
 // and calls the handler for the pattern that most closely matches the Handler.
 type CMux struct {
+	// MatchTimeout is the maximum amount of time ServeConn waits for the bytes
+	// that tell the handler of a connection, protecting the server from clients
+	// that connect and then stall. The read deadline of the connection is
+	// cleared before the handler gets it. Zero means no timeout.
+	MatchTimeout time.Duration
+
 	trie     *trie.Trie[Handler]
 	notFound Handler
 }
@@ -33,7 +40,8 @@ type CMux struct {
 // NewCMux create a new CMux.
 func NewCMux() *CMux {
 	p := &CMux{
-		trie: trie.NewTrie[Handler](),
+		MatchTimeout: 10 * time.Second,
+		trie:         trie.NewTrie[Handler](),
 	}
 	return p
 }
@@ -66,10 +74,16 @@ func (m *CMux) Handler(r io.Reader) (handler Handler, prefix []byte, err error) 
 
 // ServeConn dispatches the reader to the handler whose pattern most closely matches the reader.
 func (m *CMux) ServeConn(conn net.Conn) {
+	if m.MatchTimeout > 0 {
+		conn.SetReadDeadline(time.Now().Add(m.MatchTimeout))
+	}
 	connector, buf, err := m.Handler(conn)
 	if err != nil {
 		conn.Close()
 		return
+	}
+	if m.MatchTimeout > 0 {
+		conn.SetReadDeadline(time.Time{})
 	}
 	conn = UnreadConn(conn, buf)
 	connector.ServeConn(conn)
