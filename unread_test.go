@@ -149,7 +149,7 @@ func TestUnreadConnKeepsCloseWrite(t *testing.T) {
 	if _, err := conn.Write([]byte("reply")); err != nil {
 		t.Fatal(err)
 	}
-	closer, ok := conn.(interface{ CloseWrite() error })
+	closer, ok := conn.(closeWriter)
 	if !ok {
 		t.Fatalf("%T has no CloseWrite", conn)
 	}
@@ -174,7 +174,7 @@ func TestUnreadConnCloseWriteUnsupported(t *testing.T) {
 	defer client.Close()
 	defer server.Close()
 	conn := UnreadConn(server, []byte("hello"))
-	if err := conn.(interface{ CloseWrite() error }).CloseWrite(); err != errNoCloseWrite {
+	if err := conn.(closeWriter).CloseWrite(); err != errNoCloseWrite {
 		t.Fatalf("CloseWrite of a pipe = %v; want errNoCloseWrite", err)
 	}
 }
