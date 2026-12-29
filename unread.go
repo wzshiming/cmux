@@ -1,6 +1,7 @@
 package cmux
 
 import (
+	"errors"
 	"io"
 	"net"
 )
@@ -27,6 +28,10 @@ func UnreadConn(conn net.Conn, prefix []byte) net.Conn {
 	}
 }
 
+// errNoCloseWrite is returned by CloseWrite if the connection below has none.
+// errors.ErrUnsupported needs a newer Go than this module.
+var errNoCloseWrite = errors.New("half-close not supported")
+
 type unreadConn struct {
 	io.Reader
 	net.Conn
@@ -34,6 +39,14 @@ type unreadConn struct {
 
 func (c *unreadConn) Read(p []byte) (n int, err error) {
 	return c.Reader.Read(p)
+}
+
+// CloseWrite passes a half-close on to the connection, which embedding it as a net.Conn hides.
+func (c *unreadConn) CloseWrite() error {
+	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return cw.CloseWrite()
+	}
+	return errNoCloseWrite
 }
 
 func UnwrapUnread(reader io.Reader) (io.Reader, []byte) {
