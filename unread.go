@@ -28,6 +28,10 @@ func UnreadConn(conn net.Conn, prefix []byte) net.Conn {
 	}
 }
 
+// errNoCloseWrite is returned by CloseWrite if the connection below has none.
+// errors.ErrUnsupported needs a newer Go than this module.
+var errNoCloseWrite = errors.New("half-close not supported")
+
 type unreadConn struct {
 	io.Reader
 	net.Conn
@@ -42,7 +46,7 @@ func (c *unreadConn) CloseWrite() error {
 	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
 		return cw.CloseWrite()
 	}
-	return errors.ErrUnsupported
+	return errNoCloseWrite
 }
 
 func UnwrapUnread(reader io.Reader) (io.Reader, []byte) {

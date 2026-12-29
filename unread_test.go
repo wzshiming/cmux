@@ -174,7 +174,7 @@ func TestUnreadConnCloseWriteUnsupported(t *testing.T) {
 	defer client.Close()
 	defer server.Close()
 	conn := UnreadConn(server, []byte("hello"))
-	if err := conn.(interface{ CloseWrite() error }).CloseWrite(); !errors.Is(err, errors.ErrUnsupported) {
-		t.Fatalf("CloseWrite of a pipe = %v; want errors.ErrUnsupported", err)
+	if err := conn.(interface{ CloseWrite() error }).CloseWrite(); err != errNoCloseWrite {
+		t.Fatalf("CloseWrite of a pipe = %v; want errNoCloseWrite", err)
 	}
 }
