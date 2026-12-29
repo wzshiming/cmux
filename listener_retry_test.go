@@ -34,6 +34,8 @@ func (c *retryConn) Read(p []byte) (int, error) {
 
 func (c *retryConn) Close() error { return nil }
 
+func (c *retryConn) SetReadDeadline(time.Time) error { return nil }
+
 type retryStep struct {
 	conn net.Conn
 	err  error
