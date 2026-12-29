@@ -125,3 +125,56 @@ func TestUnreadEmptyPrefixPassthrough(t *testing.T) {
 		t.Fatalf("UnwrapUnreadConn(plain) = %T, %#v; want server pipe, nil", unwrapped, prefix)
 	}
 }
+
+func TestUnreadConnKeepsCloseWrite(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	client, err := net.Dial("tcp", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	server, err := listener.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	client.SetDeadline(time.Now().Add(5 * time.Second))
+	server.SetDeadline(time.Now().Add(5 * time.Second))
+
+	conn := UnreadConn(server, []byte("he"))
+	if _, err := conn.Write([]byte("reply")); err != nil {
+		t.Fatal(err)
+	}
+	closer, ok := conn.(interface{ CloseWrite() error })
+	if !ok {
+		t.Fatalf("%T has no CloseWrite", conn)
+	}
+	if err := closer.CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := io.ReadAll(client); err != nil || string(got) != "reply" {
+		t.Fatalf("client read %q, %v; want reply, nil", got, err)
+	}
+	// The other direction goes on.
+	if _, err := client.Write([]byte("llo")); err != nil {
+		t.Fatal(err)
+	}
+	client.Close()
+	if got, err := io.ReadAll(conn); err != nil || string(got) != "hello" {
+		t.Fatalf("read %q, %v after CloseWrite; want hello, nil", got, err)
+	}
+}
+
+func TestUnreadConnCloseWriteUnsupported(t *testing.T) {
+	client, server := net.Pipe()
+	defer client.Close()
+	defer server.Close()
+	conn := UnreadConn(server, []byte("hello"))
+	if err := conn.(interface{ CloseWrite() error }).CloseWrite(); !errors.Is(err, errors.ErrUnsupported) {
+		t.Fatalf("CloseWrite of a pipe = %v; want errors.ErrUnsupported", err)
+	}
+}

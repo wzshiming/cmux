@@ -1,6 +1,7 @@
 package cmux
 
 import (
+	"errors"
 	"io"
 	"net"
 )
@@ -34,6 +35,14 @@ type unreadConn struct {
 
 func (c *unreadConn) Read(p []byte) (n int, err error) {
 	return c.Reader.Read(p)
+}
+
+// CloseWrite passes a half-close on to the connection, which embedding it as a net.Conn hides.
+func (c *unreadConn) CloseWrite() error {
+	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return cw.CloseWrite()
+	}
+	return errors.ErrUnsupported
 }
 
 func UnwrapUnread(reader io.Reader) (io.Reader, []byte) {
