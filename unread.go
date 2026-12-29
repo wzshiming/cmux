@@ -32,6 +32,10 @@ func UnreadConn(conn net.Conn, prefix []byte) net.Conn {
 // errors.ErrUnsupported needs a newer Go than this module.
 var errNoCloseWrite = errors.New("half-close not supported")
 
+type closeWriter interface {
+	CloseWrite() error
+}
+
 type unreadConn struct {
 	io.Reader
 	net.Conn
@@ -43,7 +47,7 @@ func (c *unreadConn) Read(p []byte) (n int, err error) {
 
 // CloseWrite passes a half-close on to the connection, which embedding it as a net.Conn hides.
 func (c *unreadConn) CloseWrite() error {
-	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+	if cw, ok := c.Conn.(closeWriter); ok {
 		return cw.CloseWrite()
 	}
 	return errNoCloseWrite
